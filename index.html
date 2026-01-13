@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>グループメモ</title>
+
+<!-- PWA用 -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#007aff">
+
+<style>
+:root{
+  --bg:#f2f2f7;
+  --card:#fff;
+  --text:#000;
+  --accent:#007aff;
+}
+.dark{
+  --bg:#000;
+  --card:#1c1c1e;
+  --text:#fff;
+  --accent:#0a84ff;
+}
+
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+  background:var(--bg) center/cover no-repeat fixed; /* 背景固定 */
+  color:var(--text);
+  min-height:100vh;
+}
+
+header{
+  padding:14px;
+  text-align:center;
+  font-weight:600;
+  position:sticky;
+  top:0;
+  background:rgba(255,255,255,0.7);
+  backdrop-filter: blur(10px);
+  z-index: 10;
+}
+
+button{
+  background:var(--accent);
+  border:none;
+  color:#fff;
+  padding:6px 10px;
+  border-radius:8px;
+  margin:2px;
+}
+
+.container{padding:12px}
+
+#searchBox{
+  width:100%;
+  padding:6px;
+  border-radius:8px;
+  border:1px solid #ccc;
+  margin-bottom:10px;
+}
+
+.group{
+  background:rgba(255,255,255,0.8);
+  border-radius:16px;
+  padding:12px;
+  margin-bottom:16px;
+}
+.group-title{
+  font-weight:700;
+  font-size:17px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.section{
+  background:rgba(0,0,0,.05);
+  border-radius:14px;
+  padding:10px;
+  margin-top:10px;
+}
+.section-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.memo{
+  display:flex;
+  justify-content:space-between;
+  background:rgba(0,0,0,.08);
+  padding:6px;
+  border-radius:8px;
+  margin-top:6px;
+  white-space: pre-wrap;
+}
+textarea{
+  width:100%;
+  padding:6px;
+  border-radius:8px;
+  border:1px solid #ccc;
+  margin-top:6px;
+  resize: vertical;
+}
+textarea[rows]{height:auto;}
+.dark textarea{
+  background:#2c2c2e;
+  color:#fff;
+  border:none;
+}
+.add-btn{width:100%;margin-top:6px}
+#bgInput{margin-bottom:10px}
+</style>
+</head>
+
+<body>
+<header>
+  メモ
+  <div style="position:absolute; right:12px; top:10px;">
+    <button onclick="toggleTheme()">🌙</button>
+  </div>
+</header>
+
+<div class="container">
+  <input type="file" id="bgInput" accept="image/*">
+  <input type="text" id="searchBox" placeholder="検索（文字単位）">
+  <button onclick="addGroup()">＋ グループ追加</button>
+  <div id="groups"></div>
+</div>
+
+<script>
+// データ読み込み
+let data = JSON.parse(localStorage.getItem("memoGroups")||"[]");
+let bgData = localStorage.getItem("bgImage");
+if(bgData){document.body.style.backgroundImage=`url(${bgData})`;}
+if(localStorage.getItem("dark")==="1") document.body.classList.add("dark");
+
+// 保存
+function save(){
+  localStorage.setItem("memoGroups",JSON.stringify(data));
+  localStorage.setItem("dark",document.body.classList.contains("dark")?"1":"0");
+}
+
+// ダークモード切替
+function toggleTheme(){
+  document.body.classList.toggle("dark"); save();
+}
+
+// 背景画像変更
+document.getElementById("bgInput").addEventListener("change", e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    const imgData = ev.target.result;
+    document.body.style.backgroundImage=`url(${imgData})`;
+    localStorage.setItem("bgImage", imgData);
+  }
+  reader.readAsDataURL(file);
+});
+
+// グループ操作
+function addGroup(){
+  const title = prompt("グループ名");
+  if(!title) return;
+  data.push({title,fold:false,sections:[]});
+  save(); render();
+}
+function duplicateGroup(i){
+  const copy = JSON.parse(JSON.stringify(data[i]));
+  copy.title += "（コピー）";
+  data.splice(i+1,0,copy);
+  save(); render();
+}
+function deleteGroup(i){
+  if(confirm("このグループを削除しますか？")){
+    data.splice(i,1);
+    save(); render();
+  }
+}
+function toggleGroupFold(i){
+  data[i].fold = !data[i].fold;
+  save(); render();
+}
+
+function addSection(g){
+  const title = prompt("項目名");
+  if(!title) return;
+  data[g].sections.push({title,fold:false,memos:[]});
+  save(); render();
+}
+function deleteSection(g,s){
+  if(confirm("この項目を削除しますか？")){
+    data[g].sections.splice(s,1);
+    save(); render();
+  }
+}
+function toggleFold(g,s){
+  data[g].sections[s].fold = !data[g].sections[s].fold;
+  save(); render();
+}
+
+// メモ操作
+function addMemo(g,s){
+  const input=document.getElementById(`i-${g}-${s}`);
+  if(!input.value.trim()) return;
+  data[g].sections[s].memos.push(input.value.trim());
+  input.value="";
+  save(); render();
+}
+
+// 編集：textareaでポップアップ
+function editMemo(g,s,m){
+  const temp = document.createElement("textarea");
+  temp.value = data[g].sections[s].memos[m];
+  temp.rows = 10;
+  const ok = confirm("OKを押すと編集内容で上書きされます。キャンセルで破棄");
+  if(ok){
+    const newVal = prompt("編集（改行も可）", data[g].sections[s].memos[m]);
+    if(newVal!==null){
+      data[g].sections[s].memos[m] = newVal;
+      save(); render();
+    }
+  }
+}
+function delMemo(g,s,m){
+  if(confirm("削除しますか？")){
+    data[g].sections[s].memos.splice(m,1);
+    save(); render();
+  }
+}
+
+// 検索フィルター
+document.getElementById("searchBox").addEventListener("input", e=>{
+  render(e.target.value.trim().toLowerCase());
+});
+
+// レンダリング
+function render(filter=""){
+  const root=document.getElementById("groups");
+  root.innerHTML="";
+  data.forEach((g,gi)=>{
+    // グループフィルター
+    const gMatch = g.title.toLowerCase().includes(filter) || g.sections.some(s=>s.title.toLowerCase().includes(filter) || s.memos.some(m=>m.toLowerCase().includes(filter)));
+    if(filter && !gMatch) return;
+
+    const gd=document.createElement("div");
+    gd.className="group";
+    gd.innerHTML=`
+      <div class="group-title">
+        📁 ${g.title}
+        <div>
+          <button onclick="toggleGroupFold(${gi})">${g.fold?"▶":"▼"}</button>
+          <button onclick="duplicateGroup(${gi})">📄 複製</button>
+          <button onclick="deleteGroup(${gi})">🗑 削除</button>
+        </div>
+      </div>
+      <button class="add-btn" onclick="addSection(${gi})">＋ 項目追加</button>
+    `;
+    if(!g.fold){
+      g.sections.forEach((s,si)=>{
+        const sMatch = s.title.toLowerCase().includes(filter) || s.memos.some(m=>m.toLowerCase().includes(filter));
+        if(filter && !sMatch) return;
+        const sd=document.createElement("div");
+        sd.className="section";
+        sd.innerHTML=`
+          <div class="section-header">
+            <b>◆ ${s.title}</b>
+            <div>
+              <button onclick="toggleFold(${gi},${si})">${s.fold?"▶":"▼"}</button>
+              <button onclick="deleteSection(${gi},${si})">🗑</button>
+            </div>
+          </div>
+          ${s.fold?"":`
+          ${s.memos.map((m,mi)=>{
+            if(filter && !m.toLowerCase().includes(filter)) return "";
+            return `<div class="memo">
+              <span>${m}</span>
+              <div>
+                <button onclick="editMemo(${gi},${si},${mi})">✏️</button>
+                <button onclick="delMemo(${gi},${si},${mi})">🗑</button>
+              </div>
+            </div>`;
+          }).join("")}
+          <textarea id="i-${gi}-${si}" placeholder="メモ内容" rows="10"></textarea>
+          <button class="add-btn" onclick="addMemo(${gi},${si})">＋ メモ追加</button>
+          `}
+        `;
+        gd.appendChild(sd);
+      });
+    }
+    root.appendChild(gd);
+  });
+}
+
+// 初期レンダリング
+render();
+
+// PWA Service Worker登録
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js");
+}
+</script>
+</body>
+</html>
